@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>EcoTracker</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        body {
+            background: #f4f6f8;
+        }
+
+        #map {
+            height: 400px;
+            margin-top: 20px;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container mt-4">
+
+    <h2 class="text-center text-success">🌍 EcoTracker</h2>
+
+    <!-- SECTION LOGIN / REGISTER -->
+    <div class="card p-4 shadow mb-4">
+        <h4>Créer un compte / Connexion</h4>
+        <div class="mb-3">
+            <label>Nom d'utilisateur</label>
+            <input type="text" id="username" class="form-control">
+        </div>
+        <div class="mb-3">
+            <label>Mot de passe</label>
+            <input type="password" id="password" class="form-control">
+        </div>
+        <button class="btn btn-primary me-2" id="registerBtn">S'inscrire</button>
+        <button class="btn btn-success" id="loginBtn">Se connecter</button>
+        <p class="mt-2" id="authMsg"></p>
+    </div>
+
+    <!-- FORMULAIRE SIGNALER DECHET -->
+    <div class="card p-4 shadow mb-4" id="wasteFormCard" style="display:none;">
+        <h4>Signaler un déchet</h4>
+        <form id="form">
+            <div class="mb-3">
+                <label class="form-label">Image du déchet</label>
+                <input type="file" class="form-control" id="image" required>
+            </div>
+            <input type="hidden" id="lat">
+            <input type="hidden" id="lon">
+            <button class="btn btn-success">Envoyer</button>
+        </form>
+    </div>
+
+    <!-- CARTE -->
+    <div id="map"></div>
+
+    <!-- CLASSEMENT -->
+    <div class="card mt-4 p-3">
+        <h4>🏆 Classement écologique</h4>
+        <ul id="scoreList"></ul>
+    </div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+let lat, lon;
+let token = null;
+let map = null;
+
+// Géolocalisation
+navigator.geolocation.getCurrentPosition((pos) => {
+    lat = pos.coords.latitude;
+    lon = pos.coords.longitude;
+    document.getElementById("lat").value = lat;
+    document.getElementById("lon").value = lon;
+    initMap();
+});
+
+// Initialisation carte
+function initMap() {
+    map = L.map('map').setView([lat, lon], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    L.marker([lat, lon]).addTo(map).bindPopup("Votre position").openPopup();
+    loadWasteMarkers();
+}
+
+// REGISTER
+document.getElementById("registerBtn").addEventListener("click", async () => {
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+    const res = await fetch("/auth/register", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({username,password})
+    });
+    const data = await res.json();
+    document.getElementById("authMsg").innerText = data.message || data.error;
+});
+
+// LOGIN
+document.getElementById("loginBtn").addEventListener("click", async () => {
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+    const res = await fetch("/auth/login", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({username,password})
+    });
+    const data = await res.json();
+    if(data.token){
+        token = data.token;
+        document.getElementById("authMsg").innerText = "Connecté!";
+        document.getElementById("wasteFormCard").style.display = "block";
+    } else {
+        document.getElementById("authMsg").innerText = data.error;
+    }
+});
+
+// SIGNALER DECHET
+document.getElementById("form").addEventListener("submit", async function(e){
+    e.preventDefault();
+    if(!token){ alert("Connectez-vous d'abord"); return; }
+    const formData = new FormData();
+    formData.append("image",document.getElementById("image").files[0]);
+    formData.append("latitude", lat);
+    formData.append("longitude", lon);
+    const res = await fetch("/waste/report",{
+        method:"POST",
+        body: formData,
+        headers: { "Authorization": token }
+    });
+    const data = await res.json();
+    alert("Déchet détecté : " + data.wasteType);
+    loadScores();
+    loadWasteMarkers();
+});
+
+// CHARGER SCORE
+async function loadScores(){
+    const res = await fetch("/waste/scores");
+    const data = await res.json();
+    const list = document.getElementById("scoreList");
+    list.innerHTML="";
+    for(let i=0;i<data.length;i+=2){
+        const li = document.createElement("li");
+        li.innerText = data[i] + " : " + data[i+1] + " points";
+        list.appendChild(li);
+    }
+}
+
+// AFFICHER DECHETS SUR LA CARTE
+async function loadWasteMarkers(){
+    if(!map) return;
+    const keysRes = await fetch("/waste/all"); // créer API qui renvoie tous les déchets
+    const wastes = await keysRes.json();
+    wastes.forEach(w=>{
+        L.marker([w.latitude, w.longitude]).addTo(map)
+         .bindPopup(`Déchet: ${w.wasteType}<br>Utilisateur: ${w.user}`);
+    });
+}
+
+loadScores();
+</script>
+
+</body>
+</html>
